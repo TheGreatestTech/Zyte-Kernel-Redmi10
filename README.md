@@ -206,6 +206,35 @@ there:
 
 Take the `arm64-v8a` build (the MT6768 is arm64).
 
+### MTP fix (f_fs ep0 read loop)
+
+On selene, **MTP and PTP are implemented on top of FunctionFS** - the gadget exposes
+`/dev/usb-ffs/mtp` and `/dev/usb-ffs/ptp` - so `ffs_ep0_read()` sits directly on the
+MTP control path.
+
+The upstream commit `b95bf0db4c38` ("usb: gadget: f_fs: Prevent deadlock during ep0 read
+loop") rewrote that read loop to drop `ffs->mutex` before sleeping and re-evaluate the
+state machine at a new `retry:` label. It was written against a 6.x `f_fs.c`; this 4.19
+tree carries extra Android/MTK changes in the same file and the older 4.19 `setup_state`
+machine.
+
+With that commit in, the gadget flapped between `DISCONNECTED`, `CONNECTED` and
+`CONFIGURED` every few seconds and the USB options in the phone stayed greyed out; the
+host logged `device not accepting address, error -71` and `device descriptor read/64,
+error -110`. The kernel tree the port uses (`mt6768-S` /
+`creativchic/android_kernel_xiaomi_mt6768-k419`), where MTP works, does **not** carry the
+commit.
+
+So [`patches/ffs_ep0_mtp_revert_4.19.selene.patch`](patches/ffs_ep0_mtp_revert_4.19.selene.patch)
+reverts it at build time, restoring the previous behaviour where the reader keeps
+`ffs->mutex` across the wait. With the revert applied, `f_fs.c` is byte-identical to the
+known-good port kernel.
+
+The revert is applied to **every** variant (including `base`) - it is a kernel-level fix,
+not a root/SUSFS one. `build.sh` verifies after applying that the `retry:` path is gone
+and the reader waits on the event count again, so a regression fails the build loudly
+instead of shipping a kernel with broken MTP.
+
 ### CI performance
 
 * **ccache is real now** - `ccache-action` saves under `<key>-<timestamp>`, so the exact

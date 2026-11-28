@@ -1,0 +1,62 @@
+Revert the upstream f_fs ep0 read-loop change
+
+b95bf0db4c38 "usb: gadget: f_fs: Prevent deadlock during ep0 read loop"
+rewrote ffs_ep0_read() so that the reader drops ffs->mutex and the wait
+queue spinlock before sleeping and re-evaluates the state machine at a
+new "retry:" label.
+
+That patch was written against a 6.x f_fs.c. This 4.19 tree carries
+additional Android/MTK modifications in the same file (the per-endpoint
+"error"/"opened" atomics and the "device offline" handling), and its
+setup_state machine is the older 4.19 variant with FFS_SETUP_CANCELLED /
+FFS_SETUP_PENDING.
+
+On selene, MTP and PTP are implemented on top of FunctionFS - the gadget
+exposes /dev/usb-ffs/mtp and /dev/usb-ffs/ptp - so ffs_ep0_read() is on
+the MTP control path. With the new loop the reader can come back from the
+wait with the mutex released, and the retry path re-reads the setup state
+before the pending setup event is handed to userspace. The observed
+symptom is the gadget flapping between DISCONNECTED, CONNECTED and
+CONFIGURED every few seconds, with the host reporting
+"device not accepting address, error -71" and
+"device descriptor read/64, error -110".
+
+The kernel tree used by the port (mt6768-S / creativchic
+android_kernel_xiaomi_mt6768-k419), where MTP works, does not carry this
+commit.
+
+Reverting it restores the previous behaviour, where the reader keeps
+ffs->mutex across the wait and reads the queued events directly once it
+wakes up.
+
+diff --git a/drivers/usb/gadget/function/f_fs.c b/drivers/usb/gadget/function/f_fs.c
+--- a/drivers/usb/gadget/function/f_fs.c
++++ b/drivers/usb/gadget/function/f_fs.c
+@@ -513,7 +513,6 @@ static ssize_t ffs_ep0_read(struct file *file, char __user *buf,
+ 	if (ffs_setup_state_clear_cancelled(ffs) == FFS_SETUP_CANCELLED)
+ 		return -EIDRM;
+ 
+-retry:
+ 	/* Acquire mutex */
+ 	ret = ffs_mutex_lock(&ffs->mutex, file->f_flags & O_NONBLOCK);
+ 	if (unlikely(ret < 0))
+@@ -548,15 +547,10 @@ static ssize_t ffs_ep0_read(struct file *file, char __user *buf,
+ 			break;
+ 		}
+ 
+-		if (!ffs->ev.count) {
+-			spin_unlock_irq(&ffs->ev.waitq.lock);
+-			mutex_unlock(&ffs->mutex);
+-
+-			if (wait_event_interruptible_exclusive(ffs->ev.waitq,
+-							       ffs->ev.count))
+-				return -EINTR;
+-
+-			goto retry;
++		if (wait_event_interruptible_exclusive_locked_irq(ffs->ev.waitq,
++							ffs->ev.count)) {
++			ret = -EINTR;
++			break;
+ 		}
+ 
+ 		/* unlocks spinlock */

@@ -24,6 +24,11 @@ Instead, the integration lives in `patches/` and is **applied to the working tre
 time**. CI checks out a clean kernel and patches it in the runner, so the kernel
 repository always holds pristine sources.
 
+The same mechanism carries the **MTP fix**: `patches/ffs_ep0_mtp_revert_4.19.selene.patch`
+reverts an upstream `f_fs` change that breaks MTP on this device (MTP runs over
+FunctionFS). It is applied to every variant, including `base`, because it is a
+kernel-level fix rather than a root/SUSFS one.
+
 ```
 clean kernel checkout (source/)
    │
