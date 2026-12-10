@@ -1,5 +1,5 @@
 {
-  "kernel": "c498c7a41689",
+  "kernel": "bf364871c89d",
   "nomount": "v2.3.1",
   "root": "v4.2.0-rc3",
   "susfs": "v2.4.0"
