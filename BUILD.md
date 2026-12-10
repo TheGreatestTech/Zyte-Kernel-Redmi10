@@ -24,10 +24,10 @@ Instead, the integration lives in `patches/` and is **applied to the working tre
 time**. CI checks out a clean kernel and patches it in the runner, so the kernel
 repository always holds pristine sources.
 
-The same mechanism carries the **MTP fix**: `patches/ffs_ep0_mtp_revert_4.19.selene.patch`
-reverts an upstream `f_fs` change that breaks MTP on this device (MTP runs over
-FunctionFS). It is applied to every variant, including `base`, because it is a
-kernel-level fix rather than a root/SUSFS one.
+The same mechanism used to carry the **MTP fix**, but that one now lives in the kernel
+repository itself: `82ac245ee3f4` reverts an upstream `f_fs` change that breaks MTP on
+this device (MTP runs over FunctionFS). Upstream still carries the broken change, so the
+revert has to stay in the fork - but as a normal commit, not a build-time patch.
 
 ```
 clean kernel checkout (source/)
@@ -176,7 +176,6 @@ and attaches the flashable zip and its `SHA256SUMS` directly to the message. It 
 | `susfs_patch_to_4.19.selene.patch` | SUSFS v2.4.0 kernel side, adapted to this 4.19 tree (`fs_context` mounts, `mmap_read_lock_killable`) |
 | `kazesu_hooks_4.19.selene.patch` | the seven KazeSU inline hooks required by `KazeSU/kernel/tools/inline_hook_check.mk` (SUSFS mode) |
 | `kazesu_manual_hooks_4.19.selene.patch` | the KazeSU manual-hook call sites (`manual_hook_check.mk`), used by the `kazesu` variant |
-| `susfs_4.19_fixes.selene.patch` | fixups for the 9 hunks the **generic** SUSFS patch rejects on this tree, plus the `SUSFS_LOGI_RL` compile fix (apply *after* it) |
 | `susfs_patch_to_4.19.patch` | original upstream kernel-side patch, kept for reference - **not applied** |
 
 Apply order matters: SUSFS first, then the KazeSU hooks.
@@ -184,21 +183,10 @@ Apply order matters: SUSFS first, then the KazeSU hooks.
 ### Generic patch vs. adapted patch
 
 `susfs_patch_to_4.19.selene.patch` is exactly equivalent to applying the generic upstream
-patch plus the fixup patch:
+patch: it carries the 9 hunks the generic patch rejects on this tree **and** the
+`SUSFS_LOGI_RL` compile fix, all in one file.
 
-```bash
-git apply --reject patches/susfs_patch_to_4.19.patch   # 9 hunks reject
-git apply patches/susfs_4.19_fixes.selene.patch         # fixes those 9 + log macros
-```
-
-`patches/susfs_4.19_fixes.selene.patch` is 6 files / 10 hunks / 64 insertions, **0 deletions**:
-
-* 9 hunks = the 9 rejected hunks, one-for-one (see table below)
-* 1 hunk = `fs/susfs.c`: `SUSFS_LOGI_RL`/`SUSFS_LOGE_RL` are only defined when
-  `CONFIG_KSU_SUSFS_ENABLE_LOG=y`; with logging off the build fails with
-  *implicit declaration of function 'SUSFS_LOGI_RL'*
-
-The 9 rejected hunks are all 4.19-vs-generic mismatches:
+The 9 hunks the generic patch rejects are all 4.19-vs-generic mismatches:
 
 | File | Reject | Why it rejects | Fix |
 |------|--------|----------------|-----|

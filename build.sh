@@ -728,33 +728,6 @@ integrate_manual_hooks() {
     fi
 }
 
-integrate_mtp_ep0_revert() {
-    info "Reverting the f_fs ep0 read-loop change (MTP fix)"
-    cd "$SRC"
-
-    local mtp_patch="$ROOT/patches/ffs_ep0_mtp_revert_4.19.selene.patch"
-    [[ -f "$mtp_patch" ]] || die "Missing MTP patch: $mtp_patch"
-
-    if git apply --reverse --check --recount --whitespace=nowarn "$mtp_patch" 2>/dev/null; then
-        info "f_fs ep0 revert already present"
-    else
-        git apply --check --recount --whitespace=nowarn "$mtp_patch" 2>/dev/null \
-            || die "Failed to apply the f_fs ep0 revert (tree mismatch; run: $0 --reset)"
-        git apply --recount --whitespace=nowarn "$mtp_patch" \
-            || die "Failed to apply the f_fs ep0 revert"
-        ok "f_fs ep0 read loop reverted (MTP fix)"
-    fi
-
-    # Make sure the revert really took: the reader must no longer take the
-    # "goto retry" path, and it must wait on the event count again.
-    if grep -q 'goto retry' "$SRC/drivers/usb/gadget/function/f_fs.c"; then
-        die 'the f_fs ep0 read loop still uses the retry path - MTP would break'
-    fi
-    grep -q 'wait_event_interruptible_exclusive_locked_irq(ffs->ev.waitq' \
-        "$SRC/drivers/usb/gadget/function/f_fs.c" \
-        || die 'the f_fs ep0 read loop does not wait on the event count - MTP would break'
-}
-
 integrate_nomount() {
     info "[4/4] Setting up NoMount"
     cd "$SRC"
@@ -865,7 +838,6 @@ ci_integrate() {
     case "$BUILD_VARIANT" in
         base)
             info "Variant 'base' needs no root/SUSFS integration"
-            integrate_mtp_ep0_revert
             cd "$ROOT"
             return 0
             ;;
@@ -874,14 +846,12 @@ ci_integrate() {
             integrate_susfs
             integrate_inline_hooks
             integrate_nomount
-            integrate_mtp_ep0_revert
             verify_integration
             ;;
         root|root-nomount)
             integrate_root
             integrate_manual_hooks
             [[ "$BUILD_VARIANT" == "root-nomount" ]] && integrate_nomount
-            integrate_mtp_ep0_revert
             verify_integration
             ;;
     esac

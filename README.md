@@ -106,14 +106,9 @@ alone.
 | File | Purpose |
 |------|---------|
 | `bakasu_manual_hooks_4.19.selene.patch` | the 10 call sites BakaSU's `manual_hook_check.mk` requires (<https://bakasu.org/guide/manual-integrate>) |
-| `susfs_4.19_fixes.selene.patch` | fixes for the 9 hunks the generic SUSFS patch rejects on this tree (apply *after* it) |
 | `susfs_patch_to_4.19.selene.patch` | SUSFS v2.4.0 kernel side, adapted to this tree |
 | `susfs_patch_to_4.19.patch` | original upstream SUSFS patch, kept for reference - **not applied** |
 | `susfs_inline_hooks_4.19.selene.patch` | the SUSFS-inline call sites BakaSU/KazeSU require (incl. `ksu_handle_vfs_fstat`) |
-
-`patches/susfs_4.19_fixes.selene.patch` is byte-identical to the reference
-`redmi_10_prime_los24_a17/susfs_fixed.patch` from
-[`TheGreatestTech/NonGKI_Kernel_Patches`](https://github.com/TheGreatestTech/NonGKI_Kernel_Patches).
 
 ## Versioning
 
@@ -225,15 +220,14 @@ error -110`. The kernel tree the port uses (`mt6768-S` /
 `creativchic/android_kernel_xiaomi_mt6768-k419`), where MTP works, does **not** carry the
 commit.
 
-So [`patches/ffs_ep0_mtp_revert_4.19.selene.patch`](patches/ffs_ep0_mtp_revert_4.19.selene.patch)
-reverts it at build time, restoring the previous behaviour where the reader keeps
-`ffs->mutex` across the wait. With the revert applied, `f_fs.c` is byte-identical to the
-known-good port kernel.
+So the kernel repository reverts it directly - commit `82ac245ee3f4` in
+[`TheGreatestTech/MT6768-Kernel-4.19`](https://github.com/TheGreatestTech/MT6768-Kernel-4.19),
+which restores the previous behaviour where the reader keeps `ffs->mutex` across the wait.
+With the revert applied, `f_fs.c` is byte-identical to the known-good port kernel.
 
-The revert is applied to **every** variant (including `base`) - it is a kernel-level fix,
-not a root/SUSFS one. `build.sh` verifies after applying that the `retry:` path is gone
-and the reader waits on the event count again, so a regression fails the build loudly
-instead of shipping a kernel with broken MTP.
+The fix lives in the kernel tree rather than in `patches/`, because upstream still carries
+the broken commit: every time the OG repo is merged in, the revert has to survive that
+merge, and a normal commit in the fork does that automatically.
 
 ### CI performance
 
