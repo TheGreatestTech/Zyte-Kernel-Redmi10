@@ -45,6 +45,9 @@ MAKE_LOAD_LIMIT="${MAKE_LOAD_LIMIT:-0}"
 # Expected number of compiled translation units, used by the build progress bar.
 # Auto-calibrated after the first clean build (see expected_units).
 BUILD_UNITS="${BUILD_UNITS:-}"
+# Single make target to compile and exit (e.g. fs/stat.o) - a quick way to
+# check one file without building the whole kernel.
+COMPILE_TARGET="${COMPILE_TARGET:-}"
 
 DO_CLEAN=0
 DO_RECONFIG=0
@@ -250,6 +253,8 @@ usage() {
                          (root + SUSFS + NoMount, default)
         --root R           bakasu (default) or kazesu - which root implementation
     -v, --verbose          Stream raw make output instead of the live status line
+    --compile TARGET       Compile a single make target (e.g. fs/stat.o) and
+                           exit - for checking one file without a full build
         --load-limit N     Limit make load average (0 = no limit, default: 0)
         --ci-integrate     Integrate KazeSU/SUSFS/NoMount, then build
         --ci-integrate-only  Run CI integration only, then exit
@@ -261,8 +266,9 @@ usage() {
     ./build.sh -c -j8                Clean rebuild with 8 jobs
     ./build.sh -r -m                 Regenerate config, tweak it, then build
     ./build.sh --variant base        Clean kernel without root integration
+    ./build.sh --compile fs/stat.o   Compile just one file (fast check)
     ./build.sh --ci-integrate-only   Prepare source for CI (no build)
-    ./build.sh --reset               Undo KazeSU/SUSFS/NoMount before committing
+    ./build.sh --reset               Undo the integration (pristine kernel tree)
 
 EOF
 }
@@ -308,6 +314,15 @@ while (($#)); do
             ;;
         -v|--verbose)
             VERBOSE=1
+            shift
+            ;;
+        --compile)
+            [[ $# -ge 2 ]] || die "$1 needs a value"
+            COMPILE_TARGET="$2"
+            shift 2
+            ;;
+        --compile=*)
+            COMPILE_TARGET="${1#*=}"
             shift
             ;;
         --units)
@@ -1083,6 +1098,22 @@ setup_ccache_wrapper() {
     fi
 }
 
+# The LLVM toolchain flags shared by the full build and the single-file
+# compile. LLVM=1 makes kbuild use clang/ld.lld for everything.
+llvm_make_flags() {
+    printf '%s\n' \
+        LLVM=1 \
+        LLVM_IAS=1 \
+        NM=llvm-nm \
+        OBJCOPY=llvm-objcopy \
+        OBJDUMP=llvm-objdump \
+        READELF=llvm-readelf \
+        AR=llvm-ar \
+        STRIP=llvm-strip \
+        LD=ld.lld \
+        HOSTLD=ld.lld
+}
+
 compile_kernel() {
     section "Compilation"
     setup_ccache_wrapper
@@ -1263,6 +1294,53 @@ compile_kernel() {
             "$NOMOUNT_VERSION" "$NOMOUNT_COMMIT"
         printf '}}\n'
     } > "$OUT/build-stats.json"
+}
+
+# -----------------------------------------------------------------------------
+# Single-file compile
+# -----------------------------------------------------------------------------
+# Compile one make target and stop. Handy for checking that a single file
+# still builds after a change, without paying for a full kernel build:
+#
+#   ./build.sh --compile fs/stat.o
+#   ./build.sh --compile drivers/usb/gadget/function/f_fs.o
+#
+# The config has to exist already (run ./build.sh -r once, or let a full
+# build create it). The target is passed to make unchanged, so anything
+# make can build works - not just .o files.
+compile_target() {
+    section "Single-file compile: $COMPILE_TARGET"
+    setup_ccache_wrapper
+
+    [[ -f "$OUT/.config" ]] \
+        || die "No config in out/ - run ./build.sh -r first to generate one"
+
+    local make_cmd=(make -C "$SRC" O="$OUT" ARCH="$ARCH"
+        LLVM=1
+        LLVM_IAS=1
+        NM=llvm-nm
+        OBJCOPY=llvm-objcopy
+        OBJDUMP=llvm-objdump
+        READELF=llvm-readelf
+        AR=llvm-ar
+        STRIP=llvm-strip
+        LD=ld.lld
+        HOSTLD=ld.lld)
+
+    if [[ "$MAKE_LOAD_LIMIT" != "0" ]]; then
+        make_cmd+=(-l"$MAKE_LOAD_LIMIT")
+    fi
+    make_cmd+=("$COMPILE_TARGET")
+
+    local start now elapsed
+    start=$(date +%s)
+    if "${make_cmd[@]}"; then
+        now=$(date +%s)
+        elapsed=$((now - start))
+        ok "$COMPILE_TARGET compiled (${elapsed}s)"
+    else
+        build_failed "Failed to compile $COMPILE_TARGET"
+    fi
 }
 
 # -----------------------------------------------------------------------------
@@ -1510,6 +1588,12 @@ mkdir -p "$OUT"
 
 configure_kernel
 fix_mtk_quoted_platform
+
+if [[ -n "$COMPILE_TARGET" ]]; then
+    compile_target
+    exit 0
+fi
+
 compile_kernel
 verify_artifacts
 resolve_release

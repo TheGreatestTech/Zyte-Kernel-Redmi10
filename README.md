@@ -48,6 +48,15 @@ git clone --depth 1 --branch lineage-24.0 \
 `build.sh` fetches what it needs on its own: the Neutron Clang toolchain and the
 AnyKernel3 template are downloaded/cloned if they are missing.
 
+To check a **single file** without a full build:
+
+```bash
+./build.sh --compile fs/stat.o
+```
+
+It reuses the same config, toolchain flags and ccache wrapper as the full build, so a
+file that compiles here compiles there.
+
 ### Component versions
 
 The build resolves the upstream version of every component and shows it in the

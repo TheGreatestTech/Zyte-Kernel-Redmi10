@@ -91,6 +91,23 @@ git clone --depth 1 https://github.com/TheGreatestTech/MT6768-Kernel-4.19.git so
 ./build.sh --clean --reconfig --variant all-in-one
 ```
 
+### Compiling a single file
+
+To check that one file still builds without paying for a full kernel build:
+
+```bash
+./build.sh --compile fs/stat.o
+./build.sh --compile drivers/usb/gadget/function/f_fs.o
+```
+
+The target is handed to `make` unchanged, so anything make can build works - not just
+`.o` files. It reuses the same config, the same LLVM toolchain flags and the ccache
+wrapper as the full build, so a file that compiles here compiles there. A compile error
+is printed and the script exits non-zero.
+
+The config has to exist already (run `./build.sh -r` once, or let a full build create
+it).
+
 Outputs land in `out/`:
 
 * `out/arch/arm64/boot/Image.gz-dtb` - kernel + DTB + DTBO
