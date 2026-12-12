@@ -73,7 +73,9 @@ jobs:
       - name: Checkout build repository
         uses: actions/checkout@v4
         with:
-          fetch-depth: 1
+          # Full history: the version bump is rebased onto the branch tip
+          # before it is pushed, so it needs the real ancestry.
+          fetch-depth: 0
 
       - name: Verify release permissions
         env:
@@ -305,6 +307,18 @@ jobs:
           git commit -m "chore: version v$NEW_VERSION"
 
           BRANCH="${{ github.ref_name }}"
+
+          # The branch can move while this run is building - the user pushes
+          # by hand, or another run bumps the version. Rebase the bump onto
+          # the current tip so the push is a fast-forward instead of being
+          # rejected as non-fast-forward.
+          git fetch -q origin "$BRANCH"
+          if ! git rebase "origin/$BRANCH"; then
+            git rebase --abort || true
+            echo "::warning::Could not rebase the version bump onto origin/$BRANCH - skipping the push"
+            exit 0
+          fi
+
           if ! git push origin "HEAD:$BRANCH"; then
             echo "::warning::Could not push the version bump to $BRANCH (another run may have bumped it)"
           else
