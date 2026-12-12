@@ -13,6 +13,13 @@ else
     SRC="$ROOT"
 fi
 OUT="${OUT_DIR:-$ROOT/out}"
+# The output directory has to be absolute. kbuild resolves a relative O=
+# against the source tree, so "make -C source O=out" writes the objects
+# into source/out - which breaks the build (asm/types.h not found) and
+# leaves .o files scattered through the kernel tree.
+if [[ "$OUT" != /* ]]; then
+    OUT="$PWD/$OUT"
+fi
 AK3="${ANYKERNEL_DIR:-$ROOT/Zyte-Kernel}"
 TC="${TOOLCHAIN_DIR:-$ROOT/toolchains/neutron-clang}"
 LOG="$OUT/build.log"
@@ -441,6 +448,16 @@ preflight() {
     [[ -f "$FRAGMENT" ]] || die "Config fragment not found: $FRAGMENT_REL"
     ensure_toolchain
 
+    # Objects must land in out/, never in the kernel tree. A relative O=
+    # makes kbuild write them into the source tree, where they linger and
+    # can be picked up by a later build.
+    if [[ "$OUT" != /* ]]; then
+        die "The output directory must be an absolute path (got: $OUT)"
+    fi
+    case "$OUT/" in
+        "$SRC"/*) die "The output directory must not be inside the kernel source tree ($SRC)" ;;
+    esac
+
     if [[ "$BUILD_VARIANT" == "all-in-one" ]]; then
         [[ -e "$SRC/drivers/kernelsu/Kconfig" ]] \
             || die "BakaSU not integrated (run --ci-integrate first)"
@@ -538,6 +555,9 @@ reset_integration() {
     rm -f  "$SRC/drivers/kernelsu" "$SRC/fs/nomount"
     rm -rf "$SRC/fs/susfs" "$SRC/fs/susfs.c"
     rm -f  "$SRC/include/linux/susfs.h" "$SRC/include/linux/susfs_def.h"
+
+    # Stray build objects left in the tree by a build with a relative O=.
+    clean_source_tree_junk
 
     if git -C "$SRC" rev-parse --git-dir >/dev/null 2>&1; then
         # Restore exactly the files the integration touches:
@@ -1259,6 +1279,54 @@ compile_kernel() {
             "$NOMOUNT_VERSION" "$NOMOUNT_COMMIT"
         printf '}}\n'
     } > "$OUT/build-stats.json"
+}
+
+# -----------------------------------------------------------------------------
+# Stray objects in the kernel tree
+# -----------------------------------------------------------------------------
+# The build always uses an absolute O=, so the objects belong in out/. If a
+# build was ever run with a relative O= (or without one), the kernel tree is
+# left with .o files, .cmd files and built host tools in it. They are all
+# gitignored, so they never show up in git status - but they do show up in
+# `ls`, and a stale .o can be picked up by a later build.
+#
+# This removes exactly those build leftovers. It never touches tracked files
+# and never touches the integration artifacts.
+clean_source_tree_junk() {
+    local before after
+    # The integration trees are cloned repos - they can carry their own .o
+    # files and are not ours to clean.
+    local -a scan=("$SRC")
+    [[ -d "$SRC/BakaSU" ]] && scan+=(-path "$SRC/BakaSU" -prune -o)
+    [[ -d "$SRC/NoMount" ]] && scan+=(-path "$SRC/NoMount" -prune -o)
+
+    before="$(find "$SRC" "${scan[@]:1}" -name '*.o' -o -name '*.o.cmd' \
+        -o -name '*.o.d' -o -name '*.o.symversions' 2>/dev/null | wc -l)"
+    [[ "$before" -gt 0 ]] || return 0
+
+    info "Found $before stray build object(s) in the kernel tree - cleaning up"
+
+    # The ignored leftovers only: git clean -X removes files that are
+    # ignored, so tracked sources are untouched. The integration artifacts
+    # are ignored too, so they are protected with exclude pathspecs.
+    git -C "$SRC" clean -Xdfq -- \
+        ':(exclude)BakaSU' \
+        ':(exclude)NoMount' \
+        ':(exclude)drivers/kernelsu' \
+        ':(exclude)fs/nomount' \
+        ':(exclude)fs/susfs.c' \
+        ':(exclude)include/linux/susfs.h' \
+        ':(exclude)include/linux/susfs_def.h' \
+        '*' \
+        2>/dev/null || true
+
+    after="$(find "$SRC" "${scan[@]:1}" -name '*.o' -o -name '*.o.cmd' \
+        -o -name '*.o.d' -o -name '*.o.symversions' 2>/dev/null | wc -l)"
+    if [[ "$after" -gt 0 ]]; then
+        warn "$after stray object(s) left in the kernel tree - remove them by hand"
+    else
+        ok "Kernel tree is clean of stray build objects"
+    fi
 }
 
 # -----------------------------------------------------------------------------

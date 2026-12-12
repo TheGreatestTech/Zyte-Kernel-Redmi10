@@ -138,6 +138,10 @@ This restores every tracked kernel file to `HEAD` and deletes the integration ar
 (`BakaSU/`, `NoMount/`, `drivers/kernelsu`, `fs/nomount`, `fs/susfs.c`, …) while keeping
 `build.sh`, `patches/`, `.github/` and `.gitignore` intact.
 
+It also removes stray build objects from the kernel tree - `.o`, `.o.cmd` and the built host
+tools - in case a build was ever run with a relative `O=` or without one. Those files are
+gitignored, so they never show up in `git status`, but they do clutter the tree.
+
 Then commit only your kernel changes:
 
 ```bash
@@ -146,7 +150,23 @@ git add <files>
 git commit -m "..."
 ```
 
-`.gitignore` already hides every generated artifact, so `git status` stays readable.
+`.gitignore` hides every generated artifact, so `git status` stays readable.
+
+## Where the build output goes
+
+Everything the build produces lands in `out/`:
+
+```
+out/.config                        the kernel configuration
+out/arch/arm64/boot/Image.gz-dtb   the kernel image
+out/vmlinux, out/System.map        symbols and the unstripped kernel
+out/build.log                      the full build log
+```
+
+The kernel tree itself stays clean. `build.sh` always passes an **absolute** `O=` to make -
+a relative one makes kbuild resolve the output against the source tree, which writes the
+objects into `source/` instead of `out/`. The script now rejects a relative or in-tree
+output directory instead of letting it happen silently.
 
 ## When the kernel tree changes
 
