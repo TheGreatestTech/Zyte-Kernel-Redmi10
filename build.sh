@@ -55,8 +55,8 @@ DO_MENUCONFIG=0
 DO_ZIP=1
 VERBOSE=0
 BUILD_VARIANT="${BUILD_VARIANT:-all-in-one}"
-# Root implementation: bakasu (BakaSU) or kazesu (KazeSU/OriginSU)
-ROOT_IMPL="${ROOT_IMPL:-bakasu}"
+# Root implementation: BakaSU (KernelSU + SUSFS). There is only one.
+ROOT_NAME="BakaSU"
 DO_CI_INTEGRATE=0
 CI_INTEGRATE_ONLY=0
 DO_RESET=0
@@ -251,12 +251,11 @@ usage() {
         --variant V        base (no integration), root (root only, manual hook),
                          root-nomount (root + NoMount) or all-in-one
                          (root + SUSFS + NoMount, default)
-        --root R           bakasu (default) or kazesu - which root implementation
     -v, --verbose          Stream raw make output instead of the live status line
     --compile TARGET       Compile a single make target (e.g. fs/stat.o) and
                            exit - for checking one file without a full build
         --load-limit N     Limit make load average (0 = no limit, default: 0)
-        --ci-integrate     Integrate KazeSU/SUSFS/NoMount, then build
+        --ci-integrate     Integrate BakaSU/SUSFS/NoMount, then build
         --ci-integrate-only  Run CI integration only, then exit
         --reset             Revert the integration (restore a pristine kernel tree)
     -h, --help             Show this help
@@ -360,15 +359,6 @@ while (($#)); do
             CI_INTEGRATE_ONLY=1
             shift
             ;;
-        --root)
-            [[ $# -ge 2 ]] || die "$1 needs a value"
-            ROOT_IMPL="$2"
-            shift 2
-            ;;
-        --root=*)
-            ROOT_IMPL="${1#*=}"
-            shift
-            ;;
         --reset|--reset-integration)
             DO_RESET=1
             shift
@@ -383,16 +373,8 @@ done
 [[ -z "$BUILD_UNITS" ]] || [[ "$BUILD_UNITS" =~ ^[0-9]+$ && "$BUILD_UNITS" -gt 0 ]] || die "Invalid unit count: $BUILD_UNITS"
 
 case "$BUILD_VARIANT" in
-    base|all-in-one|kazesu|root|root-nomount) ;;
-    *) die "Unknown variant: $BUILD_VARIANT (use base, kazesu, root-nomount or all-in-one)" ;;
-esac
-
-# "kazesu" is the old name for the root-only variant
-[[ "$BUILD_VARIANT" == "kazesu" ]] && BUILD_VARIANT="root"
-
-case "$ROOT_IMPL" in
-    kazesu|bakasu) ;;
-    *) die "Unknown root implementation: $ROOT_IMPL (use kazesu or bakasu)" ;;
+    base|all-in-one|root|root-nomount) ;;
+    *) die "Unknown variant: $BUILD_VARIANT (use base, root, root-nomount or all-in-one)" ;;
 esac
 
 # -----------------------------------------------------------------------------
@@ -461,16 +443,16 @@ preflight() {
 
     if [[ "$BUILD_VARIANT" == "all-in-one" ]]; then
         [[ -e "$SRC/drivers/kernelsu/Kconfig" ]] \
-            || die "KazeSU not integrated (run --ci-integrate first)"
+            || die "BakaSU not integrated (run --ci-integrate first)"
         [[ -f "$SRC/fs/susfs.c" ]] \
             || die "SUSFS not integrated (run --ci-integrate first)"
     elif [[ "$BUILD_VARIANT" == "root" || "$BUILD_VARIANT" == "root-nomount" ]]; then
         [[ -e "$SRC/drivers/kernelsu/Kconfig" ]] \
-            || die "$ROOT_IMPL not integrated (run --ci-integrate first)"
+            || die "BakaSU not integrated (run --ci-integrate first)"
         grep -q 'ksu_handle_execveat' "$SRC/fs/exec.c" \
-            || die "KazeSU manual hooks not integrated (run --ci-integrate first)"
+            || die "BakaSU manual hooks not integrated (run --ci-integrate first)"
         grep -q 'ksu_handle_newfstat_ret' "$SRC/fs/stat.c" \
-            || die "$ROOT_IMPL manual hooks not integrated (run --ci-integrate first)"
+            || die "BakaSU manual hooks not integrated (run --ci-integrate first)"
     fi
 
     export PATH="$TC/bin:$PATH"
@@ -540,7 +522,7 @@ preflight() {
 }
 
 # -----------------------------------------------------------------------------
-# Reset: undo the KazeSU/SUSFS/NoMount integration
+# Reset: undo the BakaSU/SUSFS/NoMount integration
 # -----------------------------------------------------------------------------
 reset_integration() {
     section "Resetting integration"
@@ -548,11 +530,11 @@ reset_integration() {
     [[ -f "$SRC/Makefile" ]] || die "Kernel source not found at $SRC"
     cd "$SRC"
 
-    warn "This discards the changes made by the KazeSU/SUSFS/NoMount integration"
+    warn "This discards the changes made by the BakaSU/SUSFS/NoMount integration"
     warn "Your own uncommitted kernel work is left untouched"
 
     # Untracked integration artifacts (cloned trees, symlinks, new sources).
-    rm -rf "$SRC/KazeSU" "$SRC/BakaSU" "$SRC/NoMount"
+    rm -rf "$SRC/BakaSU" "$SRC/NoMount"
     rm -f  "$SRC/drivers/kernelsu" "$SRC/fs/nomount"
     rm -rf "$SRC/fs/susfs" "$SRC/fs/susfs.c"
     rm -f  "$SRC/include/linux/susfs.h" "$SRC/include/linux/susfs_def.h"
@@ -585,7 +567,7 @@ reset_integration() {
 }
 
 # -----------------------------------------------------------------------------
-# CI Integration: clone KazeSU, integrate SUSFS, set up NoMount
+# CI Integration: clone BakaSU, integrate SUSFS, set up NoMount
 # -----------------------------------------------------------------------------
 # Resolve the upstream version of a component checkout: the tag on HEAD, or
 # the nearest tag in its history (e.g. "v4.2.0-rc3" for a commit that is 114
@@ -605,11 +587,6 @@ resolve_component_version() {
 # Telegram post can show "BakaSU v4.2.0-rc3" instead of a bare commit hash.
 component_versions() {
     local root_dir="$SRC/BakaSU" nomount_dir="$SRC/NoMount"
-    [[ "$ROOT_IMPL" == "kazesu" ]] && root_dir="$SRC/KazeSU"
-
-    ROOT_NAME="$ROOT_IMPL"
-    [[ "$ROOT_IMPL" == "bakasu" ]] && ROOT_NAME="BakaSU"
-    [[ "$ROOT_IMPL" == "kazesu" ]] && ROOT_NAME="KazeSU"
 
     ROOT_VERSION="$(resolve_component_version "$root_dir")"
     ROOT_COMMIT="$(git -C "$root_dir" rev-parse --short=12 HEAD 2>/dev/null || echo none)"
@@ -620,42 +597,33 @@ component_versions() {
 }
 
 integrate_root() {
-    # Root implementation: KazeSU/OriginSU (legacy branch) or BakaSU (main).
-    local repo branch
-    case "$ROOT_IMPL" in
-        kazesu)
-            repo="https://github.com/KazeSU/KazeSU.git"
-            branch="legacy"
-            ;;
-        bakasu)
-            repo="https://github.com/Baka-SU/BakaSU.git"
-            branch="main"
-            ;;
-    esac
+    # Root implementation: BakaSU (main branch).
+    local repo="https://github.com/Baka-SU/BakaSU.git"
+    local branch="main"
 
-    info "[1/4] Cloning $ROOT_IMPL ($branch)"
+    info "[1/4] Cloning BakaSU ($branch)"
     if [[ -d "$ROOT_DIR/kernel" ]]; then
-        info "$ROOT_IMPL already cloned at $(git -C "$ROOT_DIR" rev-parse --short=12 HEAD)"
+        info "BakaSU already cloned at $(git -C "$ROOT_DIR" rev-parse --short=12 HEAD)"
     else
         rm -rf "$ROOT_DIR"
         git clone --depth 1 --branch "$branch" "$repo" "$ROOT_DIR"
-        [[ -d "$ROOT_DIR/kernel" ]] || die "$ROOT_IMPL clone did not create $ROOT_IMPL/kernel"
+        [[ -d "$ROOT_DIR/kernel" ]] || die "BakaSU clone did not create BakaSU/kernel"
         # A depth-1 clone has no history, so `git describe` cannot tell which
         # release the checkout is based on. Deepen it (the tags are ~100
         # commits back) and fetch the tag refs.
         git -C "$ROOT_DIR" fetch --quiet --deepen 300 origin "$branch" 2>/dev/null || true
         git -C "$ROOT_DIR" fetch --quiet --tags origin 2>/dev/null || true
-        ok "$ROOT_IMPL cloned at $(git -C "$ROOT_DIR" rev-parse --short=12 HEAD)"
+        ok "BakaSU cloned at $(git -C "$ROOT_DIR" rev-parse --short=12 HEAD)"
     fi
 
-    info "[2/4] Setting up $ROOT_IMPL integration (symlink + drivers/ patching)"
+    info "[2/4] Setting up BakaSU integration (symlink + drivers/ patching)"
     cd "$SRC"
     local DRIVER_DIR="$SRC/drivers"
     local DRIVER_MAKEFILE="$DRIVER_DIR/Makefile"
     local DRIVER_KCONFIG="$DRIVER_DIR/Kconfig"
 
     if [[ -L "$DRIVER_DIR/kernelsu" && -e "$DRIVER_DIR/kernelsu/Kconfig" ]]; then
-        info "$ROOT_IMPL integration already set up"
+        info "BakaSU integration already set up"
     else
         [[ -L "$DRIVER_DIR/kernelsu" ]] && rm "$DRIVER_DIR/kernelsu"
 
@@ -726,20 +694,20 @@ integrate_inline_hooks() {
 }
 
 integrate_manual_hooks() {
-    info "[3/4] Adding $ROOT_IMPL manual hooks (no SUSFS)"
+    info "[3/4] Adding BakaSU manual hooks (no SUSFS)"
     cd "$SRC"
 
     local hooks_patch="$ROOT/patches/bakasu_manual_hooks_4.19.selene.patch"
-    [[ -f "$hooks_patch" ]] || die "Missing $ROOT_IMPL manual hooks patch: $hooks_patch"
+    [[ -f "$hooks_patch" ]] || die "Missing BakaSU manual hooks patch: $hooks_patch"
 
     if git apply --reverse --check --recount --whitespace=nowarn "$hooks_patch" 2>/dev/null; then
-        info "$ROOT_IMPL manual hooks already present"
+        info "BakaSU manual hooks already present"
     else
         git apply --check --recount --whitespace=nowarn "$hooks_patch" 2>/dev/null \
-            || die "Failed to apply $ROOT_IMPL manual hooks patch (tree mismatch; run: $0 --reset)"
+            || die "Failed to apply BakaSU manual hooks patch (tree mismatch; run: $0 --reset)"
         git apply --recount --whitespace=nowarn "$hooks_patch" \
-            || die "Failed to apply $ROOT_IMPL manual hooks patch"
-        ok "$ROOT_IMPL manual hooks applied"
+            || die "Failed to apply BakaSU manual hooks patch"
+        ok "BakaSU manual hooks applied"
     fi
 }
 
@@ -759,7 +727,7 @@ integrate_nomount() {
 }
 
 verify_integration() {
-    info "[4/4] Verifying $ROOT_IMPL wiring"
+    info "[4/4] Verifying BakaSU wiring"
     [[ -L "$SRC/drivers/kernelsu" ]] || die 'drivers/kernelsu symlink was not created'
     [[ -e "$SRC/drivers/kernelsu/Kconfig" ]] || die 'drivers/kernelsu does not resolve to the root kernel dir'
 
@@ -776,7 +744,7 @@ verify_integration() {
     for call_site in "${call_sites[@]}"; do
         file="${call_site%%:*}"
         symbol="${call_site##*:}"
-        grep -q "$symbol" "$SRC/$file" || die "$ROOT_IMPL call site $symbol missing from $file"
+        grep -q "$symbol" "$SRC/$file" || die "BakaSU call site $symbol missing from $file"
     done
 
     if [[ "$BUILD_VARIANT" == "all-in-one" ]]; then
@@ -789,16 +757,16 @@ verify_integration() {
             || die 'SUSFS mount-id helper missing from fs/namespace.c'
 
         grep -q 'ksu_handle_faccessat(int \*dfd, struct filename \*\*' "$ROOT_DIR/kernel/feature/sucompat.h" \
-            || die "$ROOT_IMPL faccessat handler is not the SUSFS filename variant"
+            || die "BakaSU faccessat handler is not the SUSFS filename variant"
         grep -q 'ksu_handle_stat(int \*dfd, struct filename \*\*' "$ROOT_DIR/kernel/feature/sucompat.h" \
-            || die "$ROOT_IMPL stat handler is not the SUSFS filename variant"
+            || die "BakaSU stat handler is not the SUSFS filename variant"
         grep -q 'ksu_handle_post_execveat_sucompat' "$SRC/fs/exec.c" \
             || die 'post-execve hook is missing from fs/exec.c'
         grep -q 'ksu_handle_vfs_fstat' "$SRC/fs/stat.c" \
             || die 'ksu_handle_vfs_fstat hook is missing from fs/stat.c'
         grep -q '^config KSU_SUSFS$' "$ROOT_DIR/kernel/Kconfig" \
-            || die "$ROOT_IMPL SUSFS Kconfig entry missing"
-        ok "All $ROOT_IMPL inline hooks (incl. ksu_handle_vfs_fstat) and SUSFS v2.4.0 wiring present"
+            || die "BakaSU SUSFS Kconfig entry missing"
+        ok "All BakaSU inline hooks (incl. ksu_handle_vfs_fstat) and SUSFS v2.4.0 wiring present"
     else
         grep -q 'ksu_handle_newfstat_ret' "$SRC/fs/stat.c" \
             || die 'newfstat hook is missing from fs/stat.c'
@@ -807,24 +775,23 @@ verify_integration() {
         grep -q 'ksu_handle_post_execve' "$SRC/fs/exec.c" \
             || die 'post-execve hook is missing from fs/exec.c'
         grep -q 'ksu_handle_faccessat(int \*dfd, const char __user \*\*' "$ROOT_DIR/kernel/feature/sucompat.h" \
-            || die "$ROOT_IMPL faccessat handler is not the manual-hook variant"
+            || die "BakaSU faccessat handler is not the manual-hook variant"
         grep -q 'ksu_handle_stat(int \*dfd, const char __user \*\*' "$ROOT_DIR/kernel/feature/sucompat.h" \
-            || die "$ROOT_IMPL stat handler is not the manual-hook variant"
+            || die "BakaSU stat handler is not the manual-hook variant"
         grep -q '^config KSU_MANUAL_HOOK$' "$ROOT_DIR/kernel/Kconfig" \
-            || die "$ROOT_IMPL manual hook Kconfig entry missing"
+            || die "BakaSU manual hook Kconfig entry missing"
         if [[ "$BUILD_VARIANT" == "root-nomount" ]]; then
             [[ -e "$SRC/fs/nomount/Kconfig" ]] \
                 || die 'NoMount was not integrated'
-            ok "All $ROOT_IMPL manual hook call sites + NoMount present (no SUSFS)"
+            ok "All BakaSU manual hook call sites + NoMount present (no SUSFS)"
         else
-            ok "All $ROOT_IMPL manual hook call sites present (no SUSFS, no NoMount)"
+            ok "All BakaSU manual hook call sites present (no SUSFS, no NoMount)"
         fi
     fi
 
     component_versions
-    # Generic names - the root implementation can be bakasu or kazesu, so
-    # these are not called KAZESU_*. The workflow reads ROOT_COMMIT /
-    # ROOT_VERSION for the release notes.
+    # Generic names - the workflow reads ROOT_COMMIT / ROOT_VERSION for the
+    # release notes.
     ROOT_COMMIT="$ROOT_COMMIT"
     NOMOUNT_COMMIT="$NOMOUNT_COMMIT"
     echo "ROOT_IMPL=$ROOT_NAME"
@@ -845,11 +812,7 @@ verify_integration() {
 ci_integrate() {
     section "CI Integration ($BUILD_VARIANT)"
 
-    local ROOT_DIR
-    case "$ROOT_IMPL" in
-        kazesu) ROOT_DIR="$SRC/KazeSU" ;;
-        bakasu) ROOT_DIR="$SRC/BakaSU" ;;
-    esac
+    local ROOT_DIR="$SRC/BakaSU"
 
     [[ -f "$SRC/Makefile" ]] \
         || die "Kernel source not found at $SRC"
@@ -876,7 +839,7 @@ ci_integrate() {
     esac
 
     cd "$ROOT"
-    ok "Integrated $ROOT_IMPL ($BUILD_VARIANT) successfully"
+    ok "Integrated BakaSU ($BUILD_VARIANT) successfully"
 }
 
 git_meta() {
@@ -914,7 +877,7 @@ apply_variant_config() {
     local has_nomount=0
     [[ -e "$SRC/fs/nomount/Kconfig" ]] && has_nomount=1
 
-    # KazeSU builds either "Manual Hook" or "SUSFS Inline Hook"; KSU_SUSFS is
+    # BakaSU builds either "Manual Hook" or "SUSFS Inline Hook"; KSU_SUSFS is
     # one of the choice alternatives.  The all-in-one variant therefore uses
     # the SUSFS inline mode (manual hook + auto hooks are forced off).
     local -a manual_symbols=(
@@ -949,8 +912,9 @@ apply_variant_config() {
         config_toggle disable KSU_SUSFS_ENABLE_LOG
         config_toggle enable KSU
         config_toggle enable KSU_MANUAL_HOOK
-        # The call sites are patched in the kernel by patches/kazesu_manual_hooks_*,
-        # so KazeSU's own LSM/input auto-hooks must stay off.
+        # The call sites are patched in the kernel by
+        # patches/bakasu_manual_hooks_*, so BakaSU's own LSM/input auto-hooks
+        # must stay off.
         config_toggle disable KSU_MANUAL_HOOK_AUTO_SETUID_HOOK
         config_toggle disable KSU_MANUAL_HOOK_AUTO_INITRC_HOOK
         config_toggle disable KSU_MANUAL_HOOK_AUTO_INPUT_HOOK
@@ -983,18 +947,18 @@ apply_variant_config() {
                 || build_failed "Required all-in-one option CONFIG_${symbol} did not enable"
         done
         grep -qx "# CONFIG_KSU_MANUAL_HOOK is not set" "$OUT/.config" \
-            || build_failed "KazeSU SUSFS mode must not also select CONFIG_KSU_MANUAL_HOOK"
+            || build_failed "BakaSU SUSFS mode must not also select CONFIG_KSU_MANUAL_HOOK"
         (( has_nomount )) && {
             grep -qx "CONFIG_NOMOUNT=y" "$OUT/.config" \
                 || build_failed "Required all-in-one option CONFIG_NOMOUNT did not enable"
         }
         grep -qx "# CONFIG_KSU_SUSFS_ENABLE_LOG is not set" "$OUT/.config" \
             || build_failed "SUSFS logging must stay off in the all-in-one config"
-        ok "$ROOT_IMPL SUSFS inline hooks + SUSFS v2.4.0$( (( has_nomount )) && echo ' + NoMount') enabled"
+        ok "$ROOT_NAME SUSFS inline hooks + SUSFS v2.4.0$( (( has_nomount )) && echo ' + NoMount') enabled"
     elif [[ "$BUILD_VARIANT" == "root" || "$BUILD_VARIANT" == "root-nomount" ]]; then
         for symbol in KSU KSU_MANUAL_HOOK; do
             grep -qx "CONFIG_${symbol}=y" "$OUT/.config" \
-                || build_failed "Required kazesu option CONFIG_${symbol} did not enable"
+                || build_failed "Required BakaSU option CONFIG_${symbol} did not enable"
         done
         # Symbols that are absent from .config (no Kconfig entry at all) are
         # fine too - only "=y" is a failure.
@@ -1009,11 +973,11 @@ apply_variant_config() {
                 grep -qx "CONFIG_NOMOUNT=y" "$OUT/.config" \
                     || build_failed "Required root-nomount option CONFIG_NOMOUNT did not enable"
             fi
-            ok "$ROOT_IMPL manual hook + NoMount enabled (no SUSFS)"
+            ok "BakaSU manual hook + NoMount enabled (no SUSFS)"
         else
             grep -qx "CONFIG_NOMOUNT=y" "$OUT/.config" \
                 && build_failed "root variant must not select CONFIG_NOMOUNT"
-            ok "$ROOT_IMPL manual hook enabled (no SUSFS, no NoMount)"
+            ok "BakaSU manual hook enabled (no SUSFS, no NoMount)"
         fi
     else
         grep -q '^CONFIG_KSU=y' "$OUT/.config" \

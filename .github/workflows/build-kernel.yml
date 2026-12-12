@@ -21,7 +21,6 @@ on:
         options:
           - all-in-one
           - root-nomount
-          - kazesu
           - base
       jobs_count:
         description: 'Parallel build jobs (default 5)'

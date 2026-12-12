@@ -34,7 +34,7 @@ clean kernel checkout (source/)
    │
    ├── build.sh --ci-integrate-only   ← clones BakaSU/NoMount, applies patches/
    │                                     (idempotent: safe to re-run)
-   └── build.sh --variant kazesu       ← configures, compiles, packages the zip
+   └── build.sh --variant root         ← configures, compiles, packages the zip
 ```
 
 ## Build variants
@@ -42,28 +42,28 @@ clean kernel checkout (source/)
 | Variant | What it contains |
 |---------|------------------|
 | `base` | pristine kernel, no root integration |
-| `kazesu` | **root only** - manual hook mode, no SUSFS kernel module, no NoMount |
+| `root` | **root only** - manual hook mode, no SUSFS kernel module, no NoMount |
+| `root-nomount` | root only + NoMount |
 | `all-in-one` | root (SUSFS inline hook) + SUSFS v2.4.0 + NoMount (default) |
 
 ```bash
-./build.sh --ci-integrate --variant kazesu        # root only
-./build.sh --ci-integrate --variant all-in-one    # everything
+./build.sh --ci-integrate --variant root           # root only
+./build.sh --ci-integrate --variant root-nomount   # root only + NoMount
+./build.sh --ci-integrate --variant all-in-one     # everything
 ```
 
 ### Root implementation
 
-`--root` selects the root solution; **BakaSU is the default**:
+BakaSU is the only root implementation:
 
 ```bash
-./build.sh --ci-integrate --variant kazesu                  # BakaSU (default)
-./build.sh --ci-integrate --variant kazesu --root kazesu    # KazeSU/OriginSU
+./build.sh --ci-integrate --variant root
 ```
 
-BakaSU is cloned from `https://github.com/Baka-SU/BakaSU.git` (branch `main`) into `BakaSU/`,
-KazeSU from `https://github.com/KazeSU/KazeSU.git` (branch `legacy`) into `KazeSU/`.
-Neither directory is committed - `build.sh --reset` removes them.
+BakaSU is cloned from `https://github.com/Baka-SU/BakaSU.git` (branch `main`) into
+`BakaSU/`. The directory is not committed - `build.sh --reset` removes it.
 
-The `kazesu` variant uses `patches/bakasu_manual_hooks_4.19.selene.patch`, which adds the
+The `root` variant uses `patches/bakasu_manual_hooks_4.19.selene.patch`, which adds the
 call sites BakaSU's `manual_hook_check.mk` requires (`ksu_handle_execveat`,
 `ksu_handle_post_execveat`, `ksu_handle_faccessat`, `ksu_handle_stat`,
 `ksu_handle_newfstat_ret`, `ksu_handle_fstat64_ret`, `ksu_handle_sys_reboot`,
@@ -84,7 +84,7 @@ git clone --depth 1 https://github.com/TheGreatestTech/MT6768-Kernel-4.19.git so
 
 ```bash
 # One-shot: integrate + build + package
-./build.sh --ci-integrate --variant kazesu
+./build.sh --ci-integrate --variant root
 
 # Or step by step
 ./build.sh --ci-integrate-only     # patch the tree only
@@ -135,7 +135,7 @@ missing (`toolchains/neutron-clang/`, `Zyte-Kernel/`).
 ```
 
 This restores every tracked kernel file to `HEAD` and deletes the integration artifacts
-(`KazeSU/`, `NoMount/`, `drivers/kernelsu`, `fs/nomount`, `fs/susfs.c`, …) while keeping
+(`BakaSU/`, `NoMount/`, `drivers/kernelsu`, `fs/nomount`, `fs/susfs.c`, …) while keeping
 `build.sh`, `patches/`, `.github/` and `.gitignore` intact.
 
 Then commit only your kernel changes:
@@ -166,7 +166,7 @@ Then verify both patches still apply cleanly:
 git worktree add --detach /tmp/verify HEAD
 cd /tmp/verify
 git apply --check ../../patches/susfs_patch_to_4.19.selene.patch
-git apply --check ../../patches/kazesu_hooks_4.19.selene.patch
+git apply --check ../../patches/susfs_inline_hooks_4.19.selene.patch
 ```
 
 ## CI
@@ -191,11 +191,10 @@ and attaches the flashable zip and its `SHA256SUMS` directly to the message. It 
 | File | Purpose |
 |------|---------|
 | `susfs_patch_to_4.19.selene.patch` | SUSFS v2.4.0 kernel side, adapted to this 4.19 tree (`fs_context` mounts, `mmap_read_lock_killable`) |
-| `kazesu_hooks_4.19.selene.patch` | the seven KazeSU inline hooks required by `KazeSU/kernel/tools/inline_hook_check.mk` (SUSFS mode) |
-| `kazesu_manual_hooks_4.19.selene.patch` | the KazeSU manual-hook call sites (`manual_hook_check.mk`), used by the `kazesu` variant |
+| `bakasu_manual_hooks_4.19.selene.patch` | the BakaSU manual-hook call sites (`manual_hook_check.mk`), used by the `root` variant |
 | `susfs_patch_to_4.19.patch` | original upstream kernel-side patch, kept for reference - **not applied** |
 
-Apply order matters: SUSFS first, then the KazeSU hooks.
+Apply order matters: SUSFS first, then the inline hooks.
 
 ### Generic patch vs. adapted patch
 

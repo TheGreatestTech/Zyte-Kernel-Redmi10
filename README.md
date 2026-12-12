@@ -36,7 +36,7 @@ git clone --depth 1 --branch lineage-24.0 \
     https://github.com/TheGreatestTech/MT6768-Kernel-4.19.git source
 
 # root only (BakaSU, manual hooks)
-./build.sh --ci-integrate --variant kazesu --clean --reconfig
+./build.sh --ci-integrate --variant root --clean --reconfig
 
 # everything (BakaSU + SUSFS + NoMount)
 ./build.sh --ci-integrate --variant all-in-one --clean --reconfig
@@ -98,7 +98,7 @@ Output lands in `out/`:
 
 ## The integration is applied at build time
 
-The KazeSU/BakaSU + SUSFS + NoMount integration touches ~26 kernel files. Committing it
+The BakaSU + SUSFS + NoMount integration touches ~26 kernel files. Committing it
 would mean a 26-file merge conflict on every kernel update, so it lives in `patches/`
 and is applied to the working tree when building:
 
@@ -117,7 +117,7 @@ alone.
 | `bakasu_manual_hooks_4.19.selene.patch` | the 10 call sites BakaSU's `manual_hook_check.mk` requires (<https://bakasu.org/guide/manual-integrate>) |
 | `susfs_patch_to_4.19.selene.patch` | SUSFS v2.4.0 kernel side, adapted to this tree |
 | `susfs_patch_to_4.19.patch` | original upstream SUSFS patch, kept for reference - **not applied** |
-| `susfs_inline_hooks_4.19.selene.patch` | the SUSFS-inline call sites BakaSU/KazeSU require (incl. `ksu_handle_vfs_fstat`) |
+| `susfs_inline_hooks_4.19.selene.patch` | the SUSFS-inline call sites BakaSU requires (incl. `ksu_handle_vfs_fstat`) |
 
 ## Versioning
 
@@ -182,7 +182,7 @@ once), the build still succeeds with a warning.
 5. publishes `Zyte-Kernel-*.zip` as a GitHub Release
 
 `workflow_dispatch` inputs: `neutron_tag` (compiler), `kernel_ref` (kernel branch/tag/commit),
-`variant` (`all-in-one` / `root-nomount` / `kazesu` / `base`), `version_bump`
+`variant` (`all-in-one` / `root-nomount` / `root` / `base`), `version_bump`
 (`none` / `patch` / `minor` / `major`), `jobs_count` (parallel make jobs, default `5`).
 
 ### Publishing releases
