@@ -139,13 +139,14 @@ They are remembered in [`dependencies.json`](dependencies.json):
 {
   "kernel": "1fbd52855444",
   "nomount": "v2.3.1",
+  "patches": "dbd101b149bb02ae",
   "root": "v4.2.0-rc3",
   "susfs": "v2.4.0"
 }
 ```
 
-When **something changed** (a newer BakaSU, a newer NoMount, a new SUSFS or a new
-kernel commit) the version moves by one step:
+When **something changed** (a newer BakaSU, a newer NoMount, a new SUSFS, a new
+kernel commit, or an edited patch) the version moves by one step:
 
 ```
 1.0 → 1.1 → 1.2 → … → 1.9 → 1.10 → 2.0 → 2.1 → …
@@ -163,6 +164,9 @@ changed, the version stays - the weekly rebuild is the same release with a new d
 
 * **Weekly rebuild, nothing changed** → `zyte-kernel-v1.0-<date>` (same version, new date)
 * **BakaSU/NoMount moved** → `v1.1`, and `dependencies.json` is updated with it
+* **A patch was edited** → `v1.1` too - `patches` is a SHA-256 fingerprint of the
+  applied patch files, so a change to the integration is a dependency change even
+  when no upstream version moved
 * **You changed something** → dispatch with `major` → `v1` → `v2`
 
 [`scripts/bump-version.sh`](scripts/bump-version.sh) does the bump and exports the new

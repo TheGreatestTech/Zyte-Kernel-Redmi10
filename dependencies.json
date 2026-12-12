@@ -1,6 +1,7 @@
 {
   "kernel": "bf364871c89d",
   "nomount": "v2.3.1",
+  "patches": "dbd101b149bb02ae",
   "root": "v4.2.0-rc3",
   "susfs": "v2.4.0"
 }

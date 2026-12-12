@@ -20,6 +20,8 @@ ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
 VERSION_FILE="$ROOT/VERSION"
 DEPS_FILE="$ROOT/dependencies.json"
 TYPE="${1:-auto}"
+# The patch fingerprint is computed relative to the repo root.
+export ZYTE_ROOT="$ROOT"
 
 [[ -f "$VERSION_FILE" ]] || { echo "No VERSION file at $VERSION_FILE" >&2; exit 1; }
 CUR="$(tr -d '[:space:]' < "$VERSION_FILE")"
@@ -36,8 +38,10 @@ MINOR="${MINOR:-0}"
 # The dependencies of this build. They are exported by build.sh after the
 # integration step.
 CURRENT_DEPS="$(python3 - <<'PY'
+import hashlib
 import json
 import os
+import pathlib
 
 deps = {
     "root": os.environ.get("ROOT_VERSION", ""),
@@ -45,6 +49,20 @@ deps = {
     "susfs": os.environ.get("SUSFS_VERSION", ""),
     "kernel": os.environ.get("KERNEL_COMMIT", ""),
 }
+
+# The patch set is a dependency too: editing a patch changes the kernel
+# without changing any of the versions above. Without this, a patch-only
+# change would ship under the same version as the previous build.
+patches = pathlib.Path(os.environ.get("ZYTE_ROOT", ".")) / "patches"
+if patches.is_dir():
+    digest = hashlib.sha256()
+    for f in sorted(patches.glob("*.selene.patch")):
+        digest.update(f.name.encode())
+        digest.update(b"\0")
+        digest.update(f.read_bytes())
+        digest.update(b"\0")
+    deps["patches"] = digest.hexdigest()[:16]
+
 print(json.dumps({k: v for k, v in deps.items() if v}))
 PY
 )"
