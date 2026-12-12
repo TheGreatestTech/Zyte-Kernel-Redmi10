@@ -894,9 +894,9 @@ apply_variant_config() {
     )
 
     if [[ "$BUILD_VARIANT" == "all-in-one" ]]; then
-        for symbol in "${manual_symbols[@]}"; do
-            config_toggle disable "$symbol"
-        done
+        # KSU_MANUAL_HOOK and KSU_SUSFS are alternatives in the same choice,
+        # so enabling KSU_SUSFS already deselects the manual hook method -
+        # there is no need to disable the manual symbols here.
         for symbol in "${ksu_symbols[@]}"; do
             config_toggle enable "$symbol"
         done
@@ -906,9 +906,8 @@ apply_variant_config() {
     elif [[ "$BUILD_VARIANT" == "root" || "$BUILD_VARIANT" == "root-nomount" ]]; then
         # Root only: manual hook mode, no SUSFS kernel module.
         # root-nomount additionally enables NoMount.
-        for symbol in "${ksu_symbols[@]}"; do
-            config_toggle disable "$symbol"
-        done
+        # KSU_MANUAL_HOOK and KSU_SUSFS are alternatives in the same choice,
+        # so enabling the manual hook method already deselects the SUSFS one.
         config_toggle disable KSU_SUSFS_ENABLE_LOG
         config_toggle enable KSU
         config_toggle enable KSU_MANUAL_HOOK
@@ -926,12 +925,14 @@ apply_variant_config() {
             config_toggle disable NOMOUNT
         fi
     else
+        # No root at all: everything KernelSU-related stays off.
         for symbol in "${manual_symbols[@]}"; do
             config_toggle disable "$symbol"
         done
         for symbol in "${ksu_symbols[@]}"; do
             config_toggle disable "$symbol"
         done
+        config_toggle disable KSU
         config_toggle disable KSU_SUSFS_ENABLE_LOG
         config_toggle disable NOMOUNT
     fi
