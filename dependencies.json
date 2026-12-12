@@ -1,5 +1,5 @@
 {
-  "kernel": "bf364871c89d",
+  "kernel": "03a71e22d6a6",
   "nomount": "v2.3.1",
   "patches": "dbd101b149bb02ae",
   "root": "v4.2.0-rc3",
