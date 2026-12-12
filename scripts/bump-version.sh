@@ -40,7 +40,7 @@ import json
 import os
 
 deps = {
-    "root": os.environ.get("KAZESU_VERSION", ""),
+    "root": os.environ.get("ROOT_VERSION", ""),
     "nomount": os.environ.get("NOMOUNT_VERSION", ""),
     "susfs": os.environ.get("SUSFS_VERSION", ""),
     "kernel": os.environ.get("KERNEL_COMMIT", ""),

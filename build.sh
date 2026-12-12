@@ -807,16 +807,20 @@ verify_integration() {
     fi
 
     component_versions
-    KAZESU_COMMIT="$ROOT_COMMIT"
+    # Generic names - the root implementation can be bakasu or kazesu, so
+    # these are not called KAZESU_*. The workflow reads ROOT_COMMIT /
+    # ROOT_VERSION for the release notes.
+    ROOT_COMMIT="$ROOT_COMMIT"
     NOMOUNT_COMMIT="$NOMOUNT_COMMIT"
-    echo "KAZESU_COMMIT=$KAZESU_COMMIT"
-    echo "KAZESU_VERSION=${ROOT_VERSION:-unknown}"
+    echo "ROOT_IMPL=$ROOT_NAME"
+    echo "ROOT_COMMIT=$ROOT_COMMIT"
+    echo "ROOT_VERSION=${ROOT_VERSION:-unknown}"
     echo "NOMOUNT_COMMIT=$NOMOUNT_COMMIT"
     echo "NOMOUNT_VERSION=${NOMOUNT_VERSION:-unknown}"
     echo "SUSFS_VERSION=$SUSFS_VERSION"
     if [[ -n "${GITHUB_ENV:-}" ]]; then
-        echo "KAZESU_COMMIT=$KAZESU_COMMIT" >> "$GITHUB_ENV"
-        echo "KAZESU_VERSION=${ROOT_VERSION:-unknown}" >> "$GITHUB_ENV"
+        echo "ROOT_COMMIT=$ROOT_COMMIT" >> "$GITHUB_ENV"
+        echo "ROOT_VERSION=${ROOT_VERSION:-unknown}" >> "$GITHUB_ENV"
         echo "NOMOUNT_COMMIT=$NOMOUNT_COMMIT" >> "$GITHUB_ENV"
         echo "NOMOUNT_VERSION=${NOMOUNT_VERSION:-unknown}" >> "$GITHUB_ENV"
         echo "SUSFS_VERSION=$SUSFS_VERSION" >> "$GITHUB_ENV"

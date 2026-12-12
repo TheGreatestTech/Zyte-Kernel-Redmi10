@@ -284,7 +284,7 @@ jobs:
           set -Eeuo pipefail
           OLD_VERSION="$(tr -d '[:space:]' < VERSION)"
           echo "Current version: v$OLD_VERSION (bump type: $BUMP_TYPE)"
-          echo "Dependencies: root=${KAZESU_VERSION:-unknown} nomount=${NOMOUNT_VERSION:-unknown} susfs=${SUSFS_VERSION:-unknown} kernel=${KERNEL_COMMIT:-unknown}"
+          echo "Dependencies: root=${ROOT_VERSION:-unknown} nomount=${NOMOUNT_VERSION:-unknown} susfs=${SUSFS_VERSION:-unknown} kernel=${KERNEL_COMMIT:-unknown}"
 
           bash scripts/bump-version.sh "$BUMP_TYPE"
           NEW_VERSION="$(tr -d '[:space:]' < VERSION)"
@@ -413,14 +413,14 @@ jobs:
           | **Release** | `${{ env.KERNEL_RELEASE }}` |
           | **Clang** | `${{ steps.neutron.outputs.tag }}` (Neutron Toolchains) |
           | **AnyKernel3** | `${{ env.ANYKERNEL_COMMIT }}` |
-          | **Root** | `${{ env.KAZESU_VERSION || 'unknown' }}` (BakaSU @ `${{ env.KAZESU_COMMIT }}`) |
+          | **Root** | `${{ env.ROOT_VERSION || 'unknown' }}` (BakaSU @ `${{ env.ROOT_COMMIT }}`) |
           | **SUSFS** | `${{ env.SUSFS_VERSION || 'n/a' }}` |
           | **NoMount** | `${{ env.NOMOUNT_VERSION || 'n/a' }}` (`${{ env.NOMOUNT_COMMIT }}`) |
 
           ---
           ### 🏗️ Build Configuration
           - **Variant:** `${{ inputs.variant || 'all-in-one' }}`
-          - **Root:** BakaSU `${{ env.KAZESU_VERSION || 'unknown' }}` (`CONFIG_KSU=y`, manual hook mode)
+          - **Root:** BakaSU `${{ env.ROOT_VERSION || 'unknown' }}` (`CONFIG_KSU=y`, manual hook mode)
           - **SUSFS:** `${{ env.SUSFS_VERSION || 'v2.4.0' }}` (all-in-one only)
           - **NoMount:** `${{ env.NOMOUNT_VERSION || 'n/a' }}`
           - **Logging:** Disabled (`CONFIG_KSU_SUSFS_ENABLE_LOG` not set)
