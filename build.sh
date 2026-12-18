@@ -1432,6 +1432,34 @@ package_anykernel() {
     cp -f "$KERNEL_IMAGE" "$STAGE_DIR/Image.gz-dtb"
     cp -f "$DTB" "$STAGE_DIR/dtb"
 
+    # Android DTBO image for the dtbo partition. The board applies the
+    # device-tree overlay from there (dtbo_a / dtbo_b), so a change to
+    # selene.dts only reaches the device if the dtbo image is flashed too.
+    python3 - "$DTBO" "$STAGE_DIR/dtbo" <<'PY' >>"$LOG" 2>&1 \
+        || build_failed "Failed to build the dtbo image"
+import struct
+import sys
+
+fdt = open(sys.argv[1], "rb").read()
+# AOSP dt_table_header (big-endian). Two entries (id 0 and id 1) pointing at
+# the same overlay, like the stock selene dtbo partition.
+count = 2
+header_size = 32
+entry_size = 32
+entries_off = header_size
+data_off = entries_off + count * entry_size
+total = data_off + count * len(fdt)
+
+out = bytearray()
+out += struct.pack(">IIIIIIII", 0xd7b7ab1e, total, header_size, entry_size,
+                   count, entries_off, 2048, 0)
+for i in range(count):
+    out += struct.pack(">IIIIIIII", len(fdt), data_off + i * len(fdt), i, 0,
+                       0, 0, 0, 0)
+out += fdt * count
+open(sys.argv[2], "wb").write(out)
+PY
+
     local stamp base
     stamp="$(date +%Y%m%d-%H%M)"
     base="${KERNEL_RELEASE}"
@@ -1469,6 +1497,7 @@ required = {
     "anykernel.sh",
     "Image.gz-dtb",
     "dtb",
+    "dtbo",
     "META-INF/com/google/android/update-binary",
     "tools/ak3-core.sh",
 }
@@ -1566,7 +1595,7 @@ success_screen() {
     # Flash instructions
     printf '  %s%s  %sKernel + DTB + DTBO are appended in Image.gz-dtb.%s\n' "$INF" "💡" "$DIM" "$R"
     if [[ -n "$ZIP" ]]; then
-        printf '  %s%s  %sZip contains Image.gz-dtb + standalone dtb (mt6768).%s\n' "$INF" "💡" "$DIM" "$R"
+        printf '  %s%s  %sZip contains Image.gz-dtb + dtb + dtbo (mt6768/selene).%s\n' "$INF" "💡" "$DIM" "$R"
         printf '  %s%s  %sFlash the AnyKernel3 zip in recovery, or use Image.gz-dtb directly.%s\n' "$INF" "💡" "$DIM" "$R"
     fi
     printf '\n'
