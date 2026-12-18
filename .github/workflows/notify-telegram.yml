@@ -218,6 +218,11 @@ jobs:
               f"<i>Redmi 10 / 2022 / Prime (selene) · MT6768</i>\n"
               + f'<b>Manager:</b> <a href="https://t.me/BakaSU_Grp/4">BakaSU APK</a>\n'
               + f"\n<blockquote>{changelog}</blockquote>"
+              # A section to fill in by hand once the post is out - Telegram
+              # lets the message be edited later. The "---" is only a
+              # placeholder so the box is visible until it is written.
+              + "\n\n<b>📝 Notes</b>\n"
+              + "<pre>---</pre>"
           )
           if sha256:
               caption += f"\n\n<code>SHA256\n{sha256}</code>"
