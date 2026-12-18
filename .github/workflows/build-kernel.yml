@@ -270,7 +270,36 @@ jobs:
           set -Eeuo pipefail
           bash ./build.sh --ci-integrate-only --variant "${{ inputs.variant || 'all-in-one' }}"
 
+      - name: Check whether a build is needed
+        id: deps
+        run: |
+          set -Eeuo pipefail
+          # A scheduled run only builds when something actually changed: a new
+          # kernel commit, a new BakaSU / NoMount / SUSFS, or an edited patch.
+          # A manual run always builds.
+          if [[ "${{ github.event_name }}" != "schedule" ]]; then
+            echo "Manual run (${{ github.event_name }}) - always building"
+            echo "should_build=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          if DIFF="$(python3 scripts/deps.py --compare dependencies.json)"; then
+            UNCHANGED=1
+          else
+            UNCHANGED=0
+          fi
+          echo "$DIFF"
+
+          if [[ "$UNCHANGED" == "1" ]]; then
+            echo "::notice::Every dependency is unchanged since the last build - nothing to build"
+            echo "should_build=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::Dependencies changed since the last build - building"
+            echo "should_build=true" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Resolve version
+        if: steps.deps.outputs.should_build == 'true'
         env:
           # auto  - bump the minor part by one when a dependency changed
           #         (1.0 -> 1.1 -> ... -> 1.9 -> 1.10 -> 2.0)
@@ -296,36 +325,13 @@ jobs:
             exit 1
           fi
 
-          if git diff --quiet -- VERSION dependencies.json; then
-            echo "Version unchanged (bump: $BUMP_TYPE)"
-            exit 0
-          fi
-
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add VERSION dependencies.json
-          git commit -m "chore: version v$NEW_VERSION"
-
-          BRANCH="${{ github.ref_name }}"
-
-          # The branch can move while this run is building - the user pushes
-          # by hand, or another run bumps the version. Rebase the bump onto
-          # the current tip so the push is a fast-forward instead of being
-          # rejected as non-fast-forward.
-          git fetch -q origin "$BRANCH"
-          if ! git rebase "origin/$BRANCH"; then
-            git rebase --abort || true
-            echo "::warning::Could not rebase the version bump onto origin/$BRANCH - skipping the push"
-            exit 0
-          fi
-
-          if ! git push origin "HEAD:$BRANCH"; then
-            echo "::warning::Could not push the version bump to $BRANCH (another run may have bumped it)"
-          else
-            echo "Pushed version v$NEW_VERSION to $BRANCH"
-          fi
+          # VERSION and dependencies.json are committed at the end of the job,
+          # after the release is out. A build that fails must not advance the
+          # state: dependencies.json says what the last *successful* build was
+          # made of, and that is what the next scheduled run compares against.
 
       - name: Build kernel
+        if: steps.deps.outputs.should_build == 'true'
         env:
           BUILD_VARIANT: ${{ inputs.variant || 'all-in-one' }}
           OUT_DIR: ${{ github.workspace }}/out
@@ -375,6 +381,7 @@ jobs:
           fi
 
       - name: Build summary
+        if: steps.deps.outputs.should_build == 'true'
         run: |
           set -Eeuo pipefail
           # Every value gets a default: this step runs *after* a 17 minute
@@ -396,6 +403,7 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Verify release files and generate checksums
+        if: steps.deps.outputs.should_build == 'true'
         run: |
           set -Eeuo pipefail
           mapfile -t ZIPS < <(find releases -maxdepth 1 -type f -name '*.zip' | sort)
@@ -409,6 +417,7 @@ jobs:
           cat releases/SHA256SUMS
 
       - name: Prepare release body
+        if: steps.deps.outputs.should_build == 'true'
         run: |
           set -Eeuo pipefail
           mkdir -p releases
@@ -462,6 +471,7 @@ jobs:
           BODY
 
       - name: Upload build artifacts
+        if: steps.deps.outputs.should_build == 'true'
         uses: actions/upload-artifact@v4
         with:
           name: Zyte-Kernel-v${{ env.ZYTE_VERSION }}-${{ env.BUILD_DATE }}
@@ -474,6 +484,7 @@ jobs:
           retention-days: 30
 
       - name: Publish GitHub Release
+        if: steps.deps.outputs.should_build == 'true'
         env:
           REPO: ${{ github.repository }}
           TAG: zyte-kernel-v${{ env.ZYTE_VERSION }}-${{ env.BUILD_DATE }}
@@ -494,3 +505,41 @@ jobs:
           export ASSETS="${ASSET_FILES[*]}"
           echo "Assets: $ASSETS"
           bash scripts/publish-release.sh
+
+      - name: Commit the version bump
+        if: steps.deps.outputs.should_build == 'true'
+        env:
+          NEW_VERSION: ${{ env.ZYTE_VERSION }}
+        run: |
+          set -Eeuo pipefail
+          # The release is out, so the new state is real now: dependencies.json
+          # records what the last successful build was made of, and the next
+          # scheduled run compares against it.
+          if git diff --quiet -- VERSION dependencies.json; then
+            echo "Nothing to commit (the version did not change)"
+            exit 0
+          fi
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add VERSION dependencies.json
+          git commit -m "chore: version v$NEW_VERSION"
+
+          BRANCH="${{ github.ref_name }}"
+
+          # The branch can move while this run is building - the user pushes
+          # by hand, or another run bumps the version. Rebase the bump onto
+          # the current tip so the push is a fast-forward instead of being
+          # rejected as non-fast-forward.
+          git fetch -q origin "$BRANCH"
+          if ! git rebase "origin/$BRANCH"; then
+            git rebase --abort || true
+            echo "::warning::Could not rebase the version bump onto origin/$BRANCH - skipping the push"
+            exit 0
+          fi
+
+          if ! git push origin "HEAD:$BRANCH"; then
+            echo "::warning::Could not push the version bump to $BRANCH (another run may have bumped it)"
+          else
+            echo "Pushed version v$NEW_VERSION to $BRANCH"
+          fi

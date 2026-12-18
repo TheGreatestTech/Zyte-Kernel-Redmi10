@@ -36,36 +36,9 @@ MAJOR="${MAJOR:-0}"
 MINOR="${MINOR:-0}"
 
 # The dependencies of this build. They are exported by build.sh after the
-# integration step.
-CURRENT_DEPS="$(python3 - <<'PY'
-import hashlib
-import json
-import os
-import pathlib
-
-deps = {
-    "root": os.environ.get("ROOT_VERSION", ""),
-    "nomount": os.environ.get("NOMOUNT_VERSION", ""),
-    "susfs": os.environ.get("SUSFS_VERSION", ""),
-    "kernel": os.environ.get("KERNEL_COMMIT", ""),
-}
-
-# The patch set is a dependency too: editing a patch changes the kernel
-# without changing any of the versions above. Without this, a patch-only
-# change would ship under the same version as the previous build.
-patches = pathlib.Path(os.environ.get("ZYTE_ROOT", ".")) / "patches"
-if patches.is_dir():
-    digest = hashlib.sha256()
-    for f in sorted(patches.glob("*.selene.patch")):
-        digest.update(f.name.encode())
-        digest.update(b"\0")
-        digest.update(f.read_bytes())
-        digest.update(b"\0")
-    deps["patches"] = digest.hexdigest()[:16]
-
-print(json.dumps({k: v for k, v in deps.items() if v}))
-PY
-)"
+# integration step. scripts/deps.py is the single source for the set, so the
+# "is anything new?" check in the workflow compares exactly the same thing.
+CURRENT_DEPS="$(python3 "$ROOT/scripts/deps.py" | tr -d '\n')"
 
 # Compare with the dependencies of the last release.
 CHANGED="$(python3 - "$DEPS_FILE" "$CURRENT_DEPS" <<'PY'

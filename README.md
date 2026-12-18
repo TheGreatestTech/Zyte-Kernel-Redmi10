@@ -189,6 +189,29 @@ once), the build still succeeds with a warning.
 `variant` (`all-in-one` / `root-nomount` / `root` / `base`), `version_bump`
 (`none` / `patch` / `minor` / `major`), `jobs_count` (parallel make jobs, default `5`).
 
+### A scheduled run only builds when something changed
+
+The weekly run compares the dependencies of the current tree with the ones of the
+last **successful** build, stored in [`dependencies.json`](dependencies.json):
+
+| Dependency | What it is |
+|---|---|
+| `kernel` | the kernel commit that is being built |
+| `root` | the BakaSU version |
+| `nomount` | the NoMount version |
+| `susfs` | the SUSFS version |
+| `patches` | a fingerprint of the applied patch files |
+
+When all of them are unchanged, nothing is built, no release is published and no
+Telegram message is sent. A manual run always builds.
+
+[`scripts/deps.py`](scripts/deps.py) is the single source for that set - the
+version bumper uses the same script, so the two can never disagree.
+
+The state is committed **after** the release is out, so a build that fails does
+not advance it: `dependencies.json` always describes the last build that
+actually shipped.
+
 ### Publishing releases
 
 Releases are created by [`scripts/publish-release.sh`](scripts/publish-release.sh), not by
